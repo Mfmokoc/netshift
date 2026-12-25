@@ -417,13 +417,44 @@ url_get_userinfo() {
     echo "$url" | sed -n -e 's#^[^:/?]*://##' -e '/@/!d' -e 's/@.*//p'
 }
 
+# Extracts URL authority without userinfo, path, query or fragment.
+url_get_authority() {
+    local url="$1"
+
+    url="${url#*://}"
+    url="${url%%[/?#]*}"
+    # Drop userinfo; use the last '@' so credentials containing '@' do not split the host
+    url="${url##*@}"
+
+    echo "$url"
+}
+
 # Extracts the host part from a URL
 url_get_host() {
     local url="$1"
 
-    url="${url#*://}"
-    url="${url#*@}"
-    url="${url%%[/?#]*}"
+    # An unbracketed IPv6 literal is valid as a standalone address,
+    # but not as the authority of a URL.
+    case "$url" in
+    *://*) ;;
+    *:*)
+        if is_ipv6 "$url"; then
+            echo "$url"
+            return 0
+        fi
+        ;;
+    esac
+
+    case "$url" in
+    http://* | https://*)
+        url="$(url_get_authority "$url")"
+        ;;
+    *)
+        url="${url#*://}"
+        url="${url#*@}"
+        url="${url%%[/?#]*}"
+        ;;
+    esac
 
     case "$url" in
     \[*\]) echo "${url#\[}" | sed 's/\]$//' ;;
@@ -436,9 +467,26 @@ url_get_host() {
 url_get_port() {
     local url="$1"
 
-    url="${url#*://}"
-    url="${url#*@}"
-    url="${url%%[/?#]*}"
+    case "$url" in
+    *://*) ;;
+    *:*)
+        if is_ipv6 "$url"; then
+            echo ""
+            return 0
+        fi
+        ;;
+    esac
+
+    case "$url" in
+    http://* | https://*)
+        url="$(url_get_authority "$url")"
+        ;;
+    *)
+        url="${url#*://}"
+        url="${url#*@}"
+        url="${url%%[/?#]*}"
+        ;;
+    esac
 
     case "$url" in
     \[*\]:*) echo "${url##*]:}" ;;
@@ -742,10 +790,22 @@ url_host_for_log() {
 }
 
 url_is_ipv6_literal() {
+    local authority host
+
     case "$1" in
-    *://\[*\]*) return 0 ;;
+    *://*) ;;
+    *) return 1 ;;
     esac
-    return 1
+
+    authority="$(url_get_authority "$1")"
+    case "$authority" in
+    \[*\] | \[*\]:*)
+        host="${authority#\[}"
+        host="${host%%\]*}"
+        is_ipv6 "$host"
+        ;;
+    *) return 1 ;;
+    esac
 }
 
 wget_supports_ipv4_flag() {
@@ -803,6 +863,19 @@ should_force_wget_ipv4() {
         return 0
         ;;
     esac
+}
+
+# Do not retry a direct IPv6 literal download with IPv4-only.
+# With an explicit proxy, IPv4 may still reach the proxy itself.
+can_retry_wget_ipv4() {
+    local url="$1"
+    local proxy="$2"
+
+    if [ -z "$proxy" ] && url_is_ipv6_literal "$url"; then
+        return 1
+    fi
+
+    has_ipv4_default_route && wget_supports_ipv4_flag
 }
 
 format_wget_error() {
@@ -914,7 +987,7 @@ download_to_file() {
         log_wget_failure "Download" "$url" "$errfile" "$rc" "$attempt" "$retries" "$timeout" "$http_proxy_address" "$family"
         rm -f "$errfile"
 
-        if [ "$family" != "ipv4" ] && has_ipv4_default_route && wget_supports_ipv4_flag; then
+        if [ "$family" != "ipv4" ] && can_retry_wget_ipv4 "$url" "$http_proxy_address"; then
             errfile="${filepath}.wget.err.$$"
             log "Retrying download over IPv4-only after generic wget failure" "warn"
             if [ -n "$http_proxy_address" ]; then
@@ -1875,7 +1948,7 @@ download_subscription() {
         rm -f "$tmpfile"
         log_wget_failure "Subscription download" "$url" "$errfile" "$rc" "$attempt" "$retries" "$timeout" "$http_proxy_address" "$family"
 
-        if [ "$family" != "ipv4" ] && has_ipv4_default_route && wget_supports_ipv4_flag; then
+        if [ "$family" != "ipv4" ] && can_retry_wget_ipv4 "$url" "$http_proxy_address"; then
             family="ipv4"
             log "Retrying subscription download over IPv4-only" "warn"
             if [ -n "$http_proxy_address" ]; then
@@ -2019,7 +2092,7 @@ _check_subscription_connectivity_once() {
 
     log_wget_failure "Subscription connectivity" "$url" "$errfile" "$rc" "$attempt" "$retries" "$timeout" "$http_proxy_address" "$family"
 
-    [ "$family" != "ipv4" ] && has_ipv4_default_route && wget_supports_ipv4_flag || return 1
+    [ "$family" != "ipv4" ] && can_retry_wget_ipv4 "$url" "$http_proxy_address" || return 1
     family="ipv4"
     if [ -n "$http_proxy_address" ]; then
         http_proxy="http://$http_proxy_address" https_proxy="http://$http_proxy_address" \

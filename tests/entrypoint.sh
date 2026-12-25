@@ -289,6 +289,50 @@ url_get_host 'https://example.com:8080/path' | grep -q 'example.com' && echo 'ur
 url_get_port 'https://example.com:8080/path' | grep -q '8080' && echo 'url-port:OK' || echo 'url-port:FAIL'
 url_get_port 'http://[::1]:443/test' | grep -q '443' && echo 'url-ipv6-port:OK' || echo 'url-ipv6-port:FAIL'
 
+# IPv6 subscription URL regression
+[ "$(url_get_host 'https://[2001:db8::1]/sub?token=a@b')" = '2001:db8::1' ] && echo 'url-ipv6-query:OK' || echo 'url-ipv6-query:FAIL'
+[ "$(url_get_host 'https://[2001:db8::1]:8443/a@b')" = '2001:db8::1' ] && echo 'url-ipv6-path:OK' || echo 'url-ipv6-path:FAIL'
+[ "$(url_get_port 'https://[2001:db8::1]:8443/a@b')" = '8443' ] && echo 'url-ipv6-path-port:OK' || echo 'url-ipv6-path-port:FAIL'
+[ -z "$(url_get_port 'https://[2001:db8::1]/sub?token=a@b')" ] && echo 'url-ipv6-no-port:OK' || echo 'url-ipv6-no-port:FAIL'
+[ "$(url_get_host 'https://user:pass@[2001:db8::1]:443/sub')" = '2001:db8::1' ] && echo 'url-ipv6-auth:OK' || echo 'url-ipv6-auth:FAIL'
+[ "$(url_get_host 'https://192.0.2.1/sub?token=a@b')" = '192.0.2.1' ] && echo 'url-ipv4-query:OK' || echo 'url-ipv4-query:FAIL'
+[ "$(url_get_host 'https://example.com/sub?token=a@b')" = 'example.com' ] && echo 'url-domain-query:OK' || echo 'url-domain-query:FAIL'
+[ "$(url_get_host 'https://[2001:db8::1]#a@b')" = '2001:db8::1' ] && echo 'url-ipv6-fragment:OK' || echo 'url-ipv6-fragment:FAIL'
+[ "$(url_get_host 'vless://uuid@[2001:db8::1]:443')" = '2001:db8::1' ] && echo 'url-vless-ipv6:OK' || echo 'url-vless-ipv6:FAIL'
+
+# IPv6 literal detection and wget address family
+url_is_ipv6_literal 'https://[::1]/sub' && echo 'literal-v6:OK' || echo 'literal-v6:FAIL'
+url_is_ipv6_literal 'https://user:pass@[::1]:443/sub' && echo 'literal-v6-auth:OK' || echo 'literal-v6-auth:FAIL'
+url_is_ipv6_literal 'https://[2001:db8::1]/sub?token=a@b' && echo 'literal-v6-query:OK' || echo 'literal-v6-query:FAIL'
+url_is_ipv6_literal 'https://192.0.2.1/sub' && echo 'literal-v4:FAIL' || echo 'literal-v4:OK'
+url_is_ipv6_literal 'https://example.com/sub' && echo 'literal-domain:FAIL' || echo 'literal-domain:OK'
+url_is_ipv6_literal 'https://[invalid]/sub' && echo 'literal-invalid:FAIL' || echo 'literal-invalid:OK'
+
+(
+    # Mock an IPv4-capable system without a usable IPv6 default route.
+    has_ipv4_default_route() { return 0; }
+    wget_supports_ipv4_flag() { return 0; }
+    ipv6_appears_usable() { return 1; }
+    get_wget_ipv4_mode() { echo auto; }
+
+    should_force_wget_ipv4 'https://user:pass@[::1]/sub' && echo 'wget-v6-auth:FAIL' || echo 'wget-v6-auth:OK'
+    can_retry_wget_ipv4 'https://[::1]/sub' '' && echo 'wget-v6-retry:FAIL' || echo 'wget-v6-retry:OK'
+    can_retry_wget_ipv4 'https://example.com/sub' '' && echo 'wget-domain-retry:OK' || echo 'wget-domain-retry:FAIL'
+    can_retry_wget_ipv4 'https://[::1]/sub' '127.0.0.1:8080' && echo 'wget-proxy-retry:OK' || echo 'wget-proxy-retry:FAIL'
+)
+
+
+# Bare IPv6 DNS addresses
+[ "$(url_get_host '2001:4860:4860::8888')" = '2001:4860:4860::8888' ] && echo 'dns-bare-v6-host:OK' || echo 'dns-bare-v6-host:FAIL'
+[ -z "$(url_get_port '2001:4860:4860::8888')" ] && echo 'dns-bare-v6-port:OK' || echo 'dns-bare-v6-port:FAIL'
+[ "$(url_get_host '[2001:4860:4860::8888]:53')" = '2001:4860:4860::8888' ] && echo 'dns-bracket-v6-host:OK' || echo 'dns-bracket-v6-host:FAIL'
+[ "$(url_get_port '[2001:4860:4860::8888]:53')" = '53' ] && echo 'dns-bracket-v6-port:OK' || echo 'dns-bracket-v6-port:FAIL'
+[ "$(url_get_host '::ffff:192.0.2.1')" = '::ffff:192.0.2.1' ] && echo 'dns-mapped-v6-host:OK' || echo 'dns-mapped-v6-host:FAIL'
+[ -z "$(url_get_port '::ffff:192.0.2.1')" ] && echo 'dns-mapped-v6-port:OK' || echo 'dns-mapped-v6-port:FAIL'
+[ "$(url_get_host '1.1.1.1:53')" = '1.1.1.1' ] && echo 'dns-v4-host:OK' || echo 'dns-v4-host:FAIL'
+[ "$(url_get_port '1.1.1.1:53')" = '53' ] && echo 'dns-v4-port:OK' || echo 'dns-v4-port:FAIL'
+
+# End IPv6 subscription URL regression
 # Test URL decoding (issue #50). url_decode keeps the form-encoded '+'->space
 # rule (query values); url_decode_component decodes a single URI component and
 # preserves '+'. Both must leave a '%' that is not a valid escape untouched.
@@ -23688,7 +23732,7 @@ test_proxy_bootstrap() {
 
         res=$(sing_box_cm_set_proxy_bootstrap_resolver "$cfg" bootstrap-dns-server sub-out)
         for t in node-a node-b; do
-            echo "resolver-$t:$(printf '%s' "$res" | jq -r --arg t "$t" '.outbounds[] | select(.tag == $t) | .domain_resolver')"
+            echo "resolver-$t:$(printf '%s' "$res" | jq -c --arg t "$t" '.outbounds[] | select(.tag == $t) | .domain_resolver')"
         done
         echo "custom-kept:$(printf '%s' "$res" | jq -c '.outbounds[] | select(.tag == "custom") | .domain_resolver')"
         echo "chained-untouched:$(printf '%s' "$res" | jq -r '.outbounds[] | select(.tag == "chain") | .domain_resolver // "none"')"
@@ -23708,8 +23752,8 @@ test_proxy_bootstrap() {
             fail "$3:FAIL ($(echo "$out" | grep "^$1:" | head -1))"
         fi
     }
-    _pb_check resolver-node-a bootstrap-dns-server "bootstrap-resolver-set-on-first-node"
-    _pb_check resolver-node-b bootstrap-dns-server "bootstrap-resolver-set-on-every-node"
+    _pb_check resolver-node-a '{"server":"bootstrap-dns-server","strategy":"prefer_ipv4"}' "bootstrap-resolver-set-on-first-node"
+    _pb_check resolver-node-b '{"server":"bootstrap-dns-server","strategy":"prefer_ipv4"}' "bootstrap-resolver-set-on-every-node"
     _pb_check custom-kept '{"server":"custom-dns","strategy":"ipv4_only"}' "bootstrap-keeps-user-domain-resolver"
     _pb_check chained-untouched none "bootstrap-skips-outbound-with-detour"
     _pb_check direct-untouched none "bootstrap-skips-outbound-without-server"
@@ -24843,7 +24887,7 @@ UCI
     _e2e "sing-box 1.14 accepts it" "check=ok"
     _e2e "...without a warning (a deprecated field is refused by a later core)" "check-warnings=0"
     _e2e "...and runs it" "running=yes"
-    _e2e "DNS through the section, the proxy server resolved by the bootstrap DNS (no loop)" 'dns-detour-and-bootstrap=["main-out","bootstrap-dns-server"]'
+    _e2e "DNS through the section, the proxy server resolved by the bootstrap DNS (no loop)" 'dns-detour-and-bootstrap=["main-out",{"server":"bootstrap-dns-server","strategy":"prefer_ipv4"}]'
     _e2e "the DNS pool in race mode" "pool-race=[true]"
     _e2e "the DNS section with its own pool (fallback)" 'dns-section=["evaluate","route"]'
     _e2e "the VPN section is bound to its interface" 'vpn-bound=["e2ewg0"]'

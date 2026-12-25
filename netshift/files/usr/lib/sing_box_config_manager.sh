@@ -1576,18 +1576,27 @@ sing_box_cm_set_proxy_bootstrap_resolver() {
     local config="$1"
     local bootstrap_resolver="$2"
     local dns_detour="$3"
+    local default_resolver="${4:-}"
+    local resolver="$bootstrap_resolver"
 
     if [ -z "$dns_detour" ]; then
+        resolver="$default_resolver"
+    fi
+
+    if [ -z "$resolver" ]; then
         printf '%s\n' "$config"
         return 0
     fi
 
-    printf '%s' "$config" | jq --arg resolver "$bootstrap_resolver" '
+    printf '%s' "$config" | jq --arg resolver "$resolver" '
         .outbounds |= map(
             if ((.server | type) == "string") and (.server != "")
                 and ((.domain_resolver // "") == "")
                 and ((.detour // "") == "") then
-                . + {domain_resolver: $resolver}
+                . + {domain_resolver: {
+                    server: $resolver,
+                    strategy: "prefer_ipv4"
+                }}
             else . end
         )'
 }

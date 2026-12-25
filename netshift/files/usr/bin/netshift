@@ -6184,8 +6184,9 @@ sing_box_configure_dns() {
         log "Switch dns_type to 'udp' or 'dot' in NetShift settings to avoid self-blocking." "warn"
     fi
 
+    dns_domain_resolver=""
     dns_server_address="$(url_get_host "$dns_server")"
-    if ! is_ipv4 "$dns_server_address"; then
+    if ! is_ipv4 "$dns_server_address" && ! is_ipv6 "$dns_server_address"; then
         dns_domain_resolver=$SB_BOOTSTRAP_SERVER_TAG
     fi
 
@@ -6313,7 +6314,7 @@ sing_box_configure_dns() {
     # Last: the pool rules match every query that no rule above handled.
     sing_box_configure_dns_pool
     # Bootstrap the proxy hostname without using the DNS transport it carries.
-    config=$(sing_box_cm_set_proxy_bootstrap_resolver "$config" "$SB_BOOTSTRAP_SERVER_TAG" "$dns_detour_tag")
+    config=$(sing_box_cm_set_proxy_bootstrap_resolver "$config" "$SB_BOOTSTRAP_SERVER_TAG" "$dns_detour_tag" "$SB_DNS_SERVER_TAG")
 }
 
 # --- Real IPv6 addresses for a section (ipv6_dns_policy) ----------------------
@@ -10239,8 +10240,7 @@ check_server_cure_trial_once() {
     dir="$(mktemp -d /tmp/netshift-cure-trial.XXXXXX)" || return 2
     port="$(_pick_free_trial_port)"
 
-    trial_dns_strategy="ipv4_only"
-    netshift_ipv6_enabled && trial_dns_strategy="prefer_ipv4"
+    trial_dns_strategy="prefer_ipv4"
 
     (
         local pid="" waited=0 code="" err_msg=""
@@ -10257,7 +10257,11 @@ check_server_cure_trial_once() {
                   else [$o] + (if (($o.detour // "") != "") then chain($o.detour) else [] end) end;
             (chain($leaf)) as $chain
             | ($chain | map(
-                (if .domain_resolver == "dns-server" then .domain_resolver = "bootstrap-dns-server" else . end)
+                (if .domain_resolver == "dns-server" then
+                    .domain_resolver = "bootstrap-dns-server"
+                elif ((.domain_resolver | type) == "object")
+                    and (.domain_resolver.server == "dns-server") then
+                    .domain_resolver.server = "bootstrap-dns-server" else . end)
                 | if .tag == $leaf then
                     .tls = ((.tls // {})
                       + (if $fragment then {fragment: true} else {} end)
