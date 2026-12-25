@@ -1,13 +1,10 @@
 #!/bin/sh
 # shellcheck shell=dash
 
-REPO="https://api.github.com/repos/yandexru45/netshift/releases/latest"
-# github.com FRONTEND redirect path (NOT the rate-limited api.github.com).
-# /releases/latest 302s to /releases/tag/<tag>; /releases/download/<tag>/<asset>
-# 302s to the CDN. Primary install path so CGNAT / shared-IP routers avoid the
-# 60/hour/IP API limit; REPO stays as the fallback.
-RELEASES_LATEST_REDIRECT="https://github.com/yandexru45/netshift/releases/latest"
-RELEASES_DOWNLOAD_BASE="https://github.com/yandexru45/netshift/releases/download"
+# ntshftipv6 - unofficial fork of NetShift
+# Maintainer: Mfmokoc
+RELEASE_TAG="v0.9.17-ipv6.1"
+RELEASES_DOWNLOAD_BASE="https://github.com/Mfmokoc/netshift/releases/download"
 DOWNLOAD_DIR="/tmp/netshift"
 COUNT=3
 # Seconds of silence after which a download is given up (a stalled connection used to hang the
@@ -65,7 +62,7 @@ pkg_install() {
     if [ "$PKG_IS_APK" -eq 1 ]; then
         # Can't install without flag based on info from documentation
         # If you're installing a non-standard (self-built) package, use the --allow-untrusted option:
-        apk add --allow-untrusted "$pkg_file"
+        apk add --allow-untrusted --force-reinstall "$pkg_file"
     else
         opkg install --force-downgrade --force-reinstall "$pkg_file"
     fi
@@ -76,7 +73,7 @@ update_config() {
     printf "\033[48;5;196m\033[1m║ ! Обнаружена старая версия NetShift.                                 ║\033[0m\n"
     printf "\033[48;5;196m\033[1m║ Если продолжите обновление, вам потребуется настроить NetShift заново.║\033[0m\n"
     printf "\033[48;5;196m\033[1m║ Старая конфигурация будет сохранена в /etc/config/netshift-070       ║\033[0m\n"
-    printf "\033[48;5;196m\033[1m║ Подробности: https://github.com/yandexru45/netshift                  ║\033[0m\n"
+    printf "\033[48;5;196m\033[1m║ Подробности: https://github.com/Mfmokoc/netshift                  ║\033[0m\n"
     printf "\033[48;5;196m\033[1m║ Точно хотите продолжить?                                             ║\033[0m\n"
     printf "\033[48;5;196m\033[1m╚══════════════════════════════════════════════════════════════════════╝\033[0m\n"
 
@@ -86,7 +83,7 @@ update_config() {
     printf "\033[48;5;196m\033[1m║ ! Detected old NetShift version.                                     ║\033[0m\n"
     printf "\033[48;5;196m\033[1m║ If you continue the update, you will need to RECONFIGURE NetShift.   ║\033[0m\n"
     printf "\033[48;5;196m\033[1m║ Your old configuration will be saved to /etc/config/netshift-070     ║\033[0m\n"
-    printf "\033[48;5;196m\033[1m║ Details: https://github.com/yandexru45/netshift                      ║\033[0m\n"
+    printf "\033[48;5;196m\033[1m║ Details: https://github.com/Mfmokoc/netshift                      ║\033[0m\n"
     printf "\033[48;5;196m\033[1m║ Are you sure you want to continue?                                   ║\033[0m\n"
     printf "\033[48;5;196m\033[1m╚══════════════════════════════════════════════════════════════════════╝\033[0m\n"
 
@@ -98,7 +95,7 @@ update_config() {
 
             yes|y|Y)
                 mv /etc/config/netshift /etc/config/netshift-070
-                fetch_url https://raw.githubusercontent.com/yandexru45/netshift/refs/heads/main/netshift/files/etc/config/netshift /etc/config/netshift
+                fetch_url https://raw.githubusercontent.com/Mfmokoc/netshift/refs/tags/v0.9.17-ipv6.1/netshift/files/etc/config/netshift /etc/config/netshift
                 msg "NetShift config has been reset to default. Your old config saved in /etc/config/netshift-070"
                 break
                 ;;
@@ -139,7 +136,7 @@ migrate_from_podkop() {
     printf "\033[48;5;196m\033[1m║ Ваша конфигурация будет перенесена автоматически.                   ║\033[0m\n"
     printf "\033[48;5;196m\033[1m║ Старая конфигурация сохранится в /etc/config/podkop.bak.pre-netshift║\033[0m\n"
     printf "\033[48;5;196m\033[1m║ Старый пакет podkop будет удалён, NetShift будет установлен.         ║\033[0m\n"
-    printf "\033[48;5;196m\033[1m║ Подробности: https://github.com/yandexru45/netshift                  ║\033[0m\n"
+    printf "\033[48;5;196m\033[1m║ Подробности: https://github.com/Mfmokoc/netshift                  ║\033[0m\n"
     printf "\033[48;5;196m\033[1m║ Точно хотите продолжить?                                             ║\033[0m\n"
     printf "\033[48;5;196m\033[1m╚══════════════════════════════════════════════════════════════════════╝\033[0m\n"
 
@@ -150,7 +147,7 @@ migrate_from_podkop() {
     printf "\033[48;5;196m\033[1m║ Your configuration will be carried over automatically.              ║\033[0m\n"
     printf "\033[48;5;196m\033[1m║ Old config will be backed up to /etc/config/podkop.bak.pre-netshift ║\033[0m\n"
     printf "\033[48;5;196m\033[1m║ The old podkop package will be removed, NetShift installed.          ║\033[0m\n"
-    printf "\033[48;5;196m\033[1m║ Details: https://github.com/yandexru45/netshift                      ║\033[0m\n"
+    printf "\033[48;5;196m\033[1m║ Details: https://github.com/Mfmokoc/netshift                      ║\033[0m\n"
     printf "\033[48;5;196m\033[1m║ Are you sure you want to continue?                                   ║\033[0m\n"
     printf "\033[48;5;196m\033[1m╚══════════════════════════════════════════════════════════════════════╝\033[0m\n"
 
@@ -477,9 +474,12 @@ apply_sing_box_core() {
 }
 
 main() {
-    check_system
-    sing_box
-    select_sing_box_core
+    msg "ntshftipv6 - unofficial NetShift fork by Mfmokoc"
+
+    if [ "$PKG_IS_APK" -ne 1 ]; then
+        msg "This release requires OpenWrt with APK package manager."
+        exit 1
+    fi
 
     /usr/sbin/ntpd -q -p 194.190.168.1 -p 216.239.35.0 -p 216.239.35.4 -p 162.159.200.1 -p 162.159.200.123
 
@@ -491,80 +491,39 @@ main() {
         msg "Installing NetShift..."
     fi
 
-    local ext release_tag redirect_url
-    if [ "$PKG_IS_APK" -eq 1 ]; then
-        ext="apk"
-    else
-        ext="ipk"
-    fi
+    local ext="apk"
 
-    # PRIMARY: resolve the latest tag via the github.com frontend redirect (no
-    # api.github.com hit → not subject to the 60/hour/IP rate limit), then build
-    # the deterministic releases/download/<tag>/<asset> URLs and download them.
-    release_tag=""
-    if command -v curl >/dev/null 2>&1; then
-        redirect_url=$(curl -sI -o /dev/null -w '%{redirect_url}' \
-            --connect-timeout 5 -m 15 -A 'netshift-installer' \
-            "$RELEASES_LATEST_REDIRECT" 2>/dev/null)
-        case "$redirect_url" in
-        */releases/tag/*)
-            release_tag="${redirect_url##*/releases/tag/}"
-            case "$release_tag" in '' | */*) release_tag="" ;; esac
-            ;;
-        esac
-    else
-        redirect_url=$(wget -s -T 15 -U 'netshift-installer' "$RELEASES_LATEST_REDIRECT" 2>&1 |
-            sed -n 's#.*Redirected to .*/releases/tag/\([^[:space:]]*\).*#\1#p' | head -n 1)
-        case "$redirect_url" in '' | */*) ;; *) release_tag="$redirect_url" ;; esac
-    fi
+    msg "Installing ntshftipv6 release: $RELEASE_TAG"
 
-    if [ -n "$release_tag" ]; then
-        msg "Latest NetShift release: $release_tag (direct download, no GitHub API)"
-        for pkg in netshift luci-app-netshift; do
-            if [ "$ext" = "ipk" ]; then
-                filename="${pkg}-${release_tag}-r1-all.${ext}"
-            else
-                filename="${pkg}-${release_tag}-r1.${ext}"
-            fi
-            download_release_asset "$RELEASES_DOWNLOAD_BASE/$release_tag/$filename" "$filename"
-        done
-        # RU i18n is always downloaded: the install flow below upgrades it when
-        # already installed and otherwise asks whether to install it. Skipping the
-        # download on a fresh install silently dropped that prompt. A failed
-        # download is not fatal (download_release_asset only returns 1).
-        filename="luci-i18n-netshift-ru-${release_tag}.${ext}"
-        download_release_asset "$RELEASES_DOWNLOAD_BASE/$release_tag/$filename" "$filename"
-    else
-        # FALLBACK: scrape the api.github.com release JSON for .ipk/.apk URLs.
-        if command -v curl >/dev/null 2>&1; then
-            check_response=$(curl -s --connect-timeout 5 -m "$DOWNLOAD_TIMEOUT" "$REPO")
-        else
-            check_response=$(wget -qO- -T "$DOWNLOAD_TIMEOUT" "$REPO")
-        fi
+    for filename in \
+        netshift-0.9.17-r1.apk \
+        luci-app-netshift-0.9.17-r1.apk \
+        luci-i18n-netshift-ru-0.261225.66248.apk
+    do
+        download_release_asset \
+            "$RELEASES_DOWNLOAD_BASE/$RELEASE_TAG/$filename" \
+            "$filename" || exit 1
+    done
 
-        if echo "$check_response" | grep -q 'API rate limit '; then
-            msg "You've reached the GitHub rate limit. Repeat in five minutes."
-            exit 1
-        fi
+    (
+        cd "$DOWNLOAD_DIR" || exit 1
+        sha256sum -c <<'SUMS'
+4844fec9984e9fe6cc9ffdd63e69eea0e81845e004f3fe962903a323a850c8bd  luci-app-netshift-0.9.17-r1.apk
+61649b25ffc36fddc4ba30bbd851b51ad7c37edeecfc4fa661765282468d2b45  luci-i18n-netshift-ru-0.261225.66248.apk
+95afe6657077f079a7b3b4fae567482a5f5f12d6e540ea3c6358ca6e114d600f  netshift-0.9.17-r1.apk
+SUMS
+    ) || {
+        msg "APK checksum verification failed. Installation aborted."
+        exit 1
+    }
 
-        local grep_url_pattern
-        grep_url_pattern="https://[^\"[:space:]]*\.${ext}"
-
-        printf '%s\n' "$check_response" | grep -o "$grep_url_pattern" | while read -r url; do
-            filename=$(basename "$url")
-            download_release_asset "$url" "$filename"
-        done
-    fi
+    check_system
+    sing_box
+    select_sing_box_core
 
     # Both packages must be available before changing an existing installation.
-    netshift_package="$(find_release_package netshift "$ext")" || {
-        msg "NetShift backend package was not downloaded; installation aborted"
-        exit 1
-    }
-    luci_package="$(find_release_package luci-app-netshift "$ext")" || {
-        msg "NetShift LuCI package was not downloaded; installation aborted"
-        exit 1
-    }
+    netshift_package="$DOWNLOAD_DIR/netshift-0.9.17-r1.apk"
+    luci_package="$DOWNLOAD_DIR/luci-app-netshift-0.9.17-r1.apk"
 
     for file in "$netshift_package" "$luci_package"; do
         msg "Installing $(basename "$file")..."
@@ -586,15 +545,15 @@ main() {
         if [ "${HAD_RU_I18N:-0}" -eq 1 ] || pkg_is_installed luci-i18n-netshift-ru; then
                 msg "Upgrading Russian translation..."
                 pkg_remove luci-i18n-netshift*
-                pkg_install "$DOWNLOAD_DIR/$ru"
+                pkg_install "$DOWNLOAD_DIR/$ru" || exit 1
         else
             msg "Русский язык интерфейса ставим? y/n (Install the Russian interface language?)"
             while true; do
-                read -r -p '' RUS
+                read -r -p '' RUS || RUS=n
                 case $RUS in
                 y)
                     pkg_remove luci-i18n-netshift*
-                    pkg_install "$DOWNLOAD_DIR/$ru"
+                    pkg_install "$DOWNLOAD_DIR/$ru" || exit 1
                     break
                     ;;
                 n)
@@ -608,7 +567,7 @@ main() {
         fi
     fi
 
-    apply_sing_box_core
+    apply_sing_box_core || exit 1
 
     find "$DOWNLOAD_DIR" -type f -name '*netshift*' -exec rm {} \;
 }

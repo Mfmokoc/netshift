@@ -23667,47 +23667,175 @@ CEOF
 }
 
 test_install_required_packages() {
-    header "Installer: require both release packages and stop on installation failure"
-    local installer="${NETSHIFT_SRC}/../install.sh" work out scenario rc
+    header "ntshftipv6 installer: verified APKs and failure handling"
+
+    local installer="${NETSHIFT_SRC}/../install.sh"
+    local work out scenario rc
+
     work="$(mktemp -d)" || return 1
-    for scenario in missing-backend missing-luci failed-backend failed-luci success; do
+
+    for scenario in \
+        missing-backend \
+        missing-luci \
+        missing-i18n \
+        bad-checksum \
+        failed-backend \
+        failed-luci \
+        failed-i18n \
+        failed-core \
+        success \
+        unsupported-manager
+    do
         mkdir -p "$work/$scenario"
+
         if out="$(
-            eval "$(awk '/^find_release_package\(\) \{/{p=1} p{print} p&&/^\}/{exit}' "$installer")"
-            eval "$(awk '/^main\(\) \{/{p=1} p{print} p&&/^\}/{exit}' "$installer" | sed 's@^[[:space:]]*/usr/sbin/ntpd .*@    :@')"
+            # Use the real installer main with isolated system operations.
+            # Only the expected checksums are replaced with fixture hashes.
+            eval "$(awk '
+                /^main\(\) \{/ {p=1}
+                p {print}
+                p && /^\}/ {exit}
+            ' "$installer" |
+                sed 's@^[[:space:]]*/usr/sbin/ntpd .*@    :@' |
+                awk '
+                    /^SUMS$/ { in_sums=0 }
+                    in_sums && NF == 2 && length($1) == 64 && $1 !~ /[^0-9a-f]/ {
+                        print "bc4a71180870f7945155fbb02f4b0a2e3faa2a62d6d31b7039013055ed19869a  " $2
+                        next
+                    }
+                    { print }
+                    /sha256sum -c/ { in_sums=1 }
+                ')"
+
             DOWNLOAD_DIR="$work/$scenario"
             PKG_IS_APK=1
-            RELEASES_LATEST_REDIRECT=https://example.invalid/releases/latest
-            RELEASES_DOWNLOAD_BASE=https://example.invalid/releases/download
-            check_system() { :; }; sing_box() { :; }; select_sing_box_core() { :; }
-            pkg_list_update() { :; }; apply_sing_box_core() { :; }; sleep() { :; }
-            curl() { printf '%s' https://example.invalid/releases/tag/0.9.12.9; }
+            [ "$scenario" != unsupported-manager ] || PKG_IS_APK=0
+
+            RELEASE_TAG="v0.9.17-ipv6.1"
+            RELEASES_DOWNLOAD_BASE="https://github.com/Mfmokoc/netshift/releases/download"
+
+            HAD_RU_I18N=0
+
+            check_system() { echo "prepare:system"; }
+            sing_box() { echo "prepare:sing-box"; }
+            select_sing_box_core() { :; }
+            pkg_list_update() { :; }
+            sleep() { :; }
             msg() { :; }
+            pkg_is_installed() { return 0; }
+            pkg_remove() { :; }
+
+            apply_sing_box_core() {
+                echo "core:apply"
+                [ "$scenario" != failed-core ]
+            }
+
             download_release_asset() {
+                echo "download:$2"
+
+                [ "$1" = "$RELEASES_DOWNLOAD_BASE/$RELEASE_TAG/$2" ] ||
+                    return 1
+
                 case "$scenario:$2" in
-                    missing-backend:netshift-*|missing-luci:luci-app-netshift-*) return 1 ;;
-                    *:luci-i18n-netshift-*) return 1 ;;
+                    missing-backend:netshift-*) return 1 ;;
+                    missing-luci:luci-app-netshift-*) return 1 ;;
+                    missing-i18n:luci-i18n-netshift-*) return 1 ;;
+                    bad-checksum:netshift-*)
+                        printf corrupt > "$DOWNLOAD_DIR/$2"
+                        return 0
+                        ;;
                 esac
+
                 printf package > "$DOWNLOAD_DIR/$2"
             }
+
             pkg_install() {
                 echo "install:$(basename "$1")"
+
                 case "$scenario:$(basename "$1")" in
-                    failed-backend:netshift-*|failed-luci:luci-app-netshift-*) return 1 ;;
+                    failed-backend:netshift-*) return 1 ;;
+                    failed-luci:luci-app-netshift-*) return 1 ;;
+                    failed-i18n:luci-i18n-netshift-*) return 1 ;;
                 esac
+
                 return 0
             }
+
             main
-        )"; then rc=0; else rc=$?; fi
+        )"; then
+            rc=0
+        else
+            rc=$?
+        fi
+
         case "$scenario" in
-            missing-backend|missing-luci)
-                if [ "$rc" -ne 0 ] && ! printf '%s\n' "$out" | grep -q '^install:'; then pass "$scenario prevents installation"; else fail "$scenario rc=$rc output=$out"; fi ;;
-            failed-backend|failed-luci)
-                if [ "$rc" -ne 0 ]; then pass "$scenario reports failure"; else fail "$scenario returned success"; fi ;;
+            missing-*|bad-checksum|unsupported-manager)
+                if [ "$rc" -ne 0 ] &&
+                    ! printf '%s\n' "$out" | grep -Eq '^(install:|prepare:|core:)'
+                then
+                    pass "$scenario prevents system changes"
+                else
+                    fail "$scenario rc=$rc output=$out"
+                fi
+                ;;
+
+            failed-backend)
+                if [ "$rc" -ne 0 ] &&
+                    printf '%s\n' "$out" | grep -q '^install:netshift-' &&
+                    ! printf '%s\n' "$out" | grep -q '^install:luci-'
+                then
+                    pass "$scenario stops installation"
+                else
+                    fail "$scenario rc=$rc output=$out"
+                fi
+                ;;
+
+            failed-luci)
+                if [ "$rc" -ne 0 ] &&
+                    printf '%s\n' "$out" | grep -q '^install:luci-app-' &&
+                    ! printf '%s\n' "$out" | grep -q '^install:luci-i18n-'
+                then
+                    pass "$scenario stops installation"
+                else
+                    fail "$scenario rc=$rc output=$out"
+                fi
+                ;;
+
+            failed-i18n)
+                if [ "$rc" -ne 0 ] &&
+                    printf '%s\n' "$out" | grep -q '^install:luci-i18n-' &&
+                    ! printf '%s\n' "$out" | grep -q '^core:'
+                then
+                    pass "$scenario reports failure"
+                else
+                    fail "$scenario rc=$rc output=$out"
+                fi
+                ;;
+
+            failed-core)
+                if [ "$rc" -ne 0 ] &&
+                    printf '%s\n' "$out" | grep -q '^core:apply$'
+                then
+                    pass "$scenario reports failure"
+                else
+                    fail "$scenario rc=$rc output=$out"
+                fi
+                ;;
+
             success)
-                if [ "$rc" -eq 0 ]; then pass "both required packages installed"; else fail "success rc=$rc output=$out"; fi ;;
+                if [ "$rc" -eq 0 ] &&
+                    [ "$(printf '%s\n' "$out" | grep -c '^download:')" -eq 3 ] &&
+                    [ "$(printf '%s\n' "$out" | grep -c '^install:')" -eq 3 ] &&
+                    printf '%s\n' "$out" | grep -q '^core:apply$'
+                then
+                    pass "all verified APKs installed successfully"
+                else
+                    fail "success rc=$rc output=$out"
+                fi
+                ;;
         esac
     done
+
     rm -rf "$work"
 }
 
@@ -24218,6 +24346,13 @@ config_list_foreach() { local _m; [ "$UR_MIRROR_FORM" = list ] || return 0; for 
 updates_components_proxy_address() { :; }
 updates_github_resolve_redirect() { printf '%s\n' "$1" >> "$WORK/gets"; case "$1" in */cergo666/*) printf '%s' "$UR_REDIRECT_FORK" ;; *) printf '%s' "$UR_REDIRECT" ;; esac; }
 updates_http_get() { printf '%s\n' "$1" >> "$WORK/gets"; case "$1" in */releases/tags/*) printf '%s' "$UR_NOTES" ;; *) printf '%s' "$UR_API" ;; esac; }
+
+# Keep repository-selection fixtures independent of distribution defaults.
+NETSHIFT_REPO_UPSTREAM="yandexru45/netshift"
+NETSHIFT_REPO_FORK="cergo666/netshift"
+NETSHIFT_REPO_RELEASES_LATEST_URL="https://github.com/yandexru45/netshift/releases/latest"
+NETSHIFT_REPO_RELEASES_DOWNLOAD_BASE="https://github.com/yandexru45/netshift/releases/download"
+NETSHIFT_RELEASE_API_URL="https://api.github.com/repos/yandexru45/netshift/releases/latest"
 
 UR_REDIRECT="https://github.com/yandexru45/netshift/releases/tag/0.9.10"
 UR_REDIRECT_FORK="https://github.com/cergo666/netshift/releases/tag/0.9.10.1"
@@ -30097,10 +30232,14 @@ test_bugfix_0916_pkg_and_dataplane() {
             fail "0.9.16 #7: install.sh missing HAD_RU_I18N tracking"
         fi
 
-        if grep -q 'wget -s ' "$installer" && grep -q 'check_response=.*wget -qO-' "$installer"; then
-            pass "0.9.16 #14d: install.sh has wget redirect + rate-limit fallback"
+        if grep -q '^RELEASE_TAG="v0.9.17-ipv6.1"$' "$installer" &&
+            grep -q '^RELEASES_DOWNLOAD_BASE="https://github.com/Mfmokoc/netshift/releases/download"$' "$installer" &&
+            grep -q 'sha256sum -c' "$installer" &&
+            ! grep -q 'releases/latest' "$installer"
+        then
+            pass "ntshftipv6: pinned fork release with SHA256 verification"
         else
-            fail "0.9.16 #14d: install.sh missing wget redirect/rate-limit fallback"
+            fail "ntshftipv6: invalid pinned release configuration"
         fi
 
         if ! awk '/if podkop_is_installed; then/,/fi/' "$installer" | grep -q 'return'; then
